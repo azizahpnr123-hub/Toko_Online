@@ -11,7 +11,8 @@
 
 ## Tujuan
 - Mengidentifikasi produk, merek, dan kategori terlaris dengan PySpark.
-- Membandingkan waktu eksekusi CSV dan Parquet pada beberapa jumlah shuffle partisi.
+- Membandingkan waktu eksekusi CSV, Parquet, dan Delta pada beberapa jumlah shuffle partisi.
+- Membandingkan PySpark dan Pandas pada data yang sama.
 
 ## Dataset
 - Sumber: [eCommerce behavior data from multi category store](https://www.kaggle.com/datasets/mkechinov/ecommerce-behavior-data-from-multi-category-store) (Kaggle)
@@ -20,12 +21,13 @@
 - Dataset tidak disertakan di repository karena ukurannya besar
 
 ## Lingkungan
-Google Colab, PySpark (mode lokal, satu mesin).
+Google Colab, PySpark dalam mode lokal (satu mesin). Benchmark Parquet vs Delta memakai PySpark 4.0.0 dan delta-spark 4.0.0, karena versi Delta harus sesuai dengan versi Spark.
 
 ## Cara Menjalankan
 1. Buka file `.ipynb` di Google Colab.
 2. Pilih **Runtime > Jalankan semua**.
-3. Jika Kaggle meminta login, simpan token di Colab Secrets. Jangan menulis token di kode.
+3. Untuk sel Delta: jalankan dulu sel `pip install pyspark==4.0.0 delta-spark==4.0.0`, lalu **Runtime > Mulai ulang sesi**, lalu jalankan sel Delta saja.
+4. Jika Kaggle meminta login, simpan token di Colab Secrets. Jangan menulis token di kode.
 
 ## Alur Pipeline
 1. Unduh dataset dengan `kagglehub`
@@ -33,8 +35,9 @@ Google Colab, PySpark (mode lokal, satu mesin).
 3. Saring event `purchase`
 4. Isi `brand` dan `category_code` yang kosong dengan "tidak diketahui"
 5. Agregasi per produk, merek, dan kategori
-6. Konversi ke Parquet dan uji performa
-7. Periksa dan buang duplikat pada data pembelian, lalu hitung ulang agregasi
+6. Konversi ke Parquet dan Delta, lalu uji performa
+7. Bandingkan dengan Pandas (membaca 3 kolom langsung dari CSV)
+8. Periksa dan buang duplikat pada data pembelian, lalu hitung ulang agregasi
 
 ## Pembersihan Data
 | Keterangan | Jumlah baris |
@@ -95,21 +98,44 @@ Satuan nilai mengikuti harga pada dataset.
 - Smartphone adalah kategori terlaris.
 
 ## Hasil Benchmark
-Median dari 3 kali pengujian, dalam detik. Adaptive Query Execution dimatikan. Pengujian dilakukan pada data sebelum deduplikasi, sama untuk kedua format.
+Median dari 3 kali pengujian, dalam detik. Adaptive Query Execution dimatikan. Pengujian dilakukan pada data sebelum deduplikasi.
 
-| Shuffle partisi | CSV | Parquet |
-|---|---|---|
-| 8 | 74,52 | 3,57 |
-| 32 | 63,72 | 2,53 |
-| 100 | 63,40 | 4,33 |
-| 200 | 63,94 | 3,73 |
+Kolom CSV diukur pada sesi pertama. Kolom Parquet dan Delta diukur pada sesi yang sama dengan PySpark 4.0.0.
 
-Parquet sekitar 15 sampai 25 kali lebih cepat daripada CSV pada jumlah partisi yang sama. Kemungkinan penyebabnya adalah penyimpanan berbasis kolom dan kompresi, sehingga data yang dibaca lebih sedikit. Pada pengujian ini, format file jauh lebih berpengaruh daripada jumlah shuffle partisi.
+| Shuffle partisi | CSV | Parquet | Delta |
+|---|---|---|---|
+| 8 | 69,39 | 4,34 | 3,67 |
+| 32 | 69,78 | 3,50 | 3,89 |
+| 100 | 71,36 | 4,41 | 4,42 |
+| 200 | 72,38 | 5,17 | 5,71 |
+
+Waktu konversi dari CSV:
+
+| Format | Waktu (detik) |
+|---|---|
+| Parquet | 269,4 |
+| Delta | 334,4 |
+
+Pada sesi pertama, Parquet tercatat 2,60; 2,68; 3,64; dan 4,46 detik untuk 8, 32, 100, dan 200 partisi.
+
+### Pandas vs PySpark
+| Alat | Baca | Olah | Total |
+|---|---|---|---|
+| Pandas (3 kolom, dari CSV) | 84,7 detik | 0,2 detik | 84,8 detik |
+| PySpark (CSV, kueri yang sama) | | | 69,39 sampai 72,38 detik |
+
+10 produk teratas dari Pandas dan PySpark sama.
+
+### Analisis
+- Parquet sekitar 14 sampai 20 kali lebih cepat daripada CSV. Kemungkinan penyebabnya adalah penyimpanan berbasis kolom dan kompresi, sehingga hanya kolom yang dibutuhkan yang dibaca.
+- Delta setara dengan Parquet saat dibaca (selisih paling besar 0,67 detik), karena Delta menyimpan data dalam file Parquet. Konversi ke Delta sekitar 24% lebih lama.
+- Format file jauh lebih berpengaruh daripada jumlah shuffle partisi. Selisih antar partisi pada Parquet dan Delta hanya 1 sampai 2 detik dan bisa dipengaruhi fluktuasi Colab.
+- PySpark sekitar 17 sampai 22% lebih cepat daripada Pandas. Pandas hanya bisa memproses data ini karena kolom dibatasi dan tipe datanya dihemat.
 
 ## Keterbatasan
 - 173.411 pembelian tidak memiliki kategori dan 58.210 tidak memiliki merek.
 - Baris yang dianggap duplikat bisa saja merupakan pembelian lebih dari satu unit pada waktu yang sama.
-- Pengujian hanya diulang 3 kali dengan urutan tetap.
+- Setiap konfigurasi hanya diulang 3 kali dengan urutan tetap; Pandas diukur satu kali.
+- CSV diukur pada sesi berbeda dari Parquet dan Delta (versi PySpark berbeda), sehingga perbandingannya bersifat perkiraan.
 - Berjalan di satu mesin, belum di cluster multi-server.
-- Waktu konversi CSV ke Parquet belum diukur.
 - Pengaruh caching belum diuji.
