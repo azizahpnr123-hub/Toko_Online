@@ -1,0 +1,9 @@
+format,shuffle_partitions,median_detik
+Parquet,8,4.34
+Parquet,32,3.5
+Parquet,100,4.41
+Parquet,200,5.17
+Delta,8,3.67
+Delta,32,3.89
+Delta,100,4.42
+Delta,200,5.71
